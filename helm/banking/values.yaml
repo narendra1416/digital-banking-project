@@ -1,0 +1,18 @@
+imagePullPolicy: Never
+imageRegistry: ""
+imageTag: dev
+database:
+  image: postgres:16-alpine
+  user: banking
+  password: banking
+rabbitmq:
+  image: rabbitmq:3-management-alpine
+services:
+  customer: {port: 8000, image: banking-customer:dev}
+  account: {port: 8000, image: banking-account:dev, ledger: true}
+  ledger: {port: 8000, image: banking-ledger:dev, database: true, rabbitmq: true}
+  transfer: {port: 8000, image: banking-transfer:dev, database: true, ledger: true}
+  history: {port: 8000, image: banking-history:dev, database: true, rabbitmq: true}
+  notification: {port: 8000, image: banking-notification:dev, rabbitmq: true}
+  operations: {port: 8000, image: banking-operations:dev}
+  web: {port: 80, image: banking-web:dev}

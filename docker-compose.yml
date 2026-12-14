@@ -1,0 +1,78 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: banking
+      POSTGRES_USER: banking
+      POSTGRES_PASSWORD: banking
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U banking -d banking"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    ports: ["5672:5672", "15672:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  customer:
+    build: ./services/customer
+    environment: {DATABASE_URL: "postgresql+psycopg://banking:banking@postgres:5432/banking"}
+    depends_on: {postgres: {condition: service_healthy}}
+    ports: ["8001:8000"]
+
+  account:
+    build: ./services/account
+    environment: {LEDGER_URL: "http://ledger:8000"}
+    depends_on: {postgres: {condition: service_healthy}}
+    ports: ["8002:8000"]
+
+  ledger:
+    build: ./services/ledger
+    environment: {DATABASE_URL: "postgresql+psycopg://banking:banking@postgres:5432/banking", RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672/"}
+    depends_on:
+      postgres: {condition: service_healthy}
+      rabbitmq: {condition: service_healthy}
+    ports: ["8003:8000"]
+
+  transfer:
+    build: ./services/transfer
+    environment: {DATABASE_URL: "postgresql+psycopg://banking:banking@postgres:5432/banking", LEDGER_URL: "http://ledger:8000"}
+    depends_on:
+      postgres: {condition: service_healthy}
+      ledger: {condition: service_started}
+    ports: ["8004:8000"]
+
+  history:
+    build: ./services/history
+    environment: {DATABASE_URL: "postgresql+psycopg://banking:banking@postgres:5432/banking", RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672/"}
+    depends_on: {postgres: {condition: service_healthy}, rabbitmq: {condition: service_healthy}}
+    ports: ["8005:8000"]
+
+  notification:
+    build: ./services/notification
+    environment: {RABBITMQ_URL: "amqp://guest:guest@rabbitmq:5672/"}
+    depends_on: {rabbitmq: {condition: service_healthy}}
+    ports: ["8006:8000"]
+
+  operations:
+    build: ./services/operations
+    environment: {SERVICE_URLS: "customer=http://customer:8000,account=http://account:8000,ledger=http://ledger:8000,transfer=http://transfer:8000,history=http://history:8000"}
+    depends_on: {customer: {condition: service_started}}
+    ports: ["8007:8000"]
+
+  web:
+    build: ./services/web
+    depends_on: [customer, account, ledger, transfer, history, operations]
+    ports: ["5173:80"]
+
+volumes:
+  postgres-data:

@@ -1,0 +1,3 @@
+imagePullPolicy: IfNotPresent
+imageRegistry: ghcr.io/narendra1416/digital-banking-project
+imageTag: dev

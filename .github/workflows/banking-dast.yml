@@ -1,0 +1,34 @@
+name: Digital Banking DAST
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  zap-baseline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the local Compose stack
+        run: docker compose -f docker-compose.yml -p banking-dast up --build -d
+      - name: Wait for the web application
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:5173/ > /dev/null; then
+              exit 0
+            fi
+            sleep 5
+          done
+          docker compose -f docker-compose.yml -p banking-dast logs
+          exit 1
+      - name: Run passive baseline scan against this Compose stack
+        run: |
+          docker run --rm --network banking-dast_default \
+            ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t http://web:80
+      - name: Stop Compose stack
+        if: always()
+        run: docker compose -f docker-compose.yml -p banking-dast down -v

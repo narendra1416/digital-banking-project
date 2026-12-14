@@ -1,0 +1,51 @@
+{{- range $name, $cfg := .Values.services }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: {{ $name }}}
+  template:
+    metadata:
+      labels: {app: {{ $name }}}
+    spec:
+      containers:
+        - name: {{ $name }}
+          image: {{ if $.Values.imageRegistry }}{{ $.Values.imageRegistry }}/{{ trimSuffix ":dev" $cfg.image }}:{{ $.Values.imageTag }}{{ else }}{{ $cfg.image }}{{ end }}
+          imagePullPolicy: {{ $.Values.imagePullPolicy }}
+          ports:
+            - containerPort: {{ $cfg.port }}
+          {{- if or $cfg.database $cfg.rabbitmq $cfg.ledger }}
+          env:
+            {{- if $cfg.database }}
+            - name: POSTGRES_HOST
+              value: postgres
+            {{- end }}
+            {{- if $cfg.rabbitmq }}
+            - name: RABBITMQ_URL
+              value: amqp://guest:guest@rabbitmq:5672/
+            {{- end }}
+            {{- if $cfg.ledger }}
+            - name: LEDGER_URL
+              value: http://ledger:8000
+            {{- end }}
+          {{- end }}
+          {{- if $cfg.database }}
+          envFrom:
+            - secretRef:
+                name: banking-db
+          {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  selector: {app: {{ $name }}}
+  ports:
+    - port: {{ $cfg.port }}
+      targetPort: {{ $cfg.port }}
+---
+{{- end }}
