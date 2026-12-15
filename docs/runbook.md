@@ -47,7 +47,7 @@ Add `127.0.0.1 banking.local` to the hosts file, run `minikube tunnel` in an ele
 - No real credentials or PII are committed.
 - GitHub Actions workflows are in the repository-root `.github/workflows/` directory.
 - Pull requests run tests, SonarQube quality gate, CodeQL, Gitleaks, Trivy filesystem/config and image scans, and ZAP DAST against a temporary Compose stack.
-- Pushes to `master` publish scanned, SHA-tagged images to GHCR with SBOM/provenance metadata and keyless Cosign signatures.
+- Pushes to `main` publish scanned, SHA-tagged images to GHCR with SBOM/provenance metadata and keyless Cosign signatures.
 - SonarQube requires the `SONAR_HOST_URL` repository variable and `SONAR_TOKEN` secret; the publishing job is blocked if they are missing.
 - The image-publish workflow updates `helm/banking/values-ghcr.yaml`; Argo CD syncs that GitOps value file. Ensure GHCR packages are pullable by Minikube.
 - Direct Minikube installation uses local `values.yaml` images and does not require Argo CD or GHCR.
