@@ -40,6 +40,19 @@ helm upgrade --install banking ./helm/banking --namespace banking --create-names
 kubectl -n banking get pods
 ```
 
+The PowerShell script above must be run from PowerShell, not zsh. From zsh, use:
+
+```zsh
+minikube start
+minikube addons enable ingress
+for service in customer account ledger transfer history notification operations web; do
+  docker build -t "banking-${service}:dev" -f "services/${service}/Dockerfile" "services/${service}" || exit 1
+  minikube image load "banking-${service}:dev" || exit 1
+done
+helm upgrade --install banking ./helm/banking --namespace banking --create-namespace
+kubectl -n banking get pods
+```
+
 Add `127.0.0.1 banking.local` to the hosts file, run `minikube tunnel` in an elevated terminal, then open `http://banking.local`. The Helm chart uses local `*:dev` images with `imagePullPolicy: Never`; run the image-build script after changing service code.
 
 ## Security and delivery
