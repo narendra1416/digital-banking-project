@@ -17,19 +17,35 @@ spec:
   template:
     metadata: {labels: {app: postgres}}
     spec:
+      securityContext:
+        fsGroup: 10001
       containers:
         - name: postgres
           image: {{ .Values.database.image }}
           envFrom: [{secretRef: {name: banking-db}}]
           ports: [{containerPort: 5432}]
           readinessProbe: {exec: {command: ["pg_isready","-U","banking","-d","banking"]}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
           volumeMounts:
             - name: data
               mountPath: /var/lib/postgresql/data
+            - name: tmp
+              mountPath: /tmp
+            - name: run
+              mountPath: /var/run/postgresql
       volumes:
         - name: data
           persistentVolumeClaim:
             claimName: banking-postgres
+        - name: tmp
+          emptyDir: {}
+        - name: run
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
@@ -56,10 +72,32 @@ spec:
   template:
     metadata: {labels: {app: rabbitmq}}
     spec:
+      securityContext:
+        fsGroup: 10001
       containers:
         - name: rabbitmq
           image: {{ .Values.rabbitmq.image }}
           ports: [{containerPort: 5672}, {containerPort: 15672}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/rabbitmq
+            - name: logs
+              mountPath: /var/log/rabbitmq
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          emptyDir: {}
+        - name: logs
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
