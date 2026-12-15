@@ -11,12 +11,22 @@ spec:
     metadata:
       labels: {app: {{ $name }}}
     spec:
+      securityContext:
+        fsGroup: 10001
       containers:
         - name: {{ $name }}
           image: {{ if $.Values.imageRegistry }}{{ $.Values.imageRegistry }}/{{ trimSuffix ":dev" $cfg.image }}:{{ $.Values.imageTag }}{{ else }}{{ $cfg.image }}{{ end }}
           imagePullPolicy: {{ $.Values.imagePullPolicy }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
           ports:
-            - containerPort: {{ $cfg.port }}
+            - containerPort: {{ default $cfg.port $cfg.containerPort }}
           {{- if or $cfg.database $cfg.rabbitmq $cfg.ledger }}
           env:
             {{- if $cfg.database }}
@@ -37,6 +47,20 @@ spec:
             - secretRef:
                 name: banking-db
           {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if eq $name "web" }}
+            - name: nginx-cache
+              mountPath: /var/cache/nginx
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if eq $name "web" }}
+        - name: nginx-cache
+          emptyDir: {}
+        {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -46,6 +70,6 @@ spec:
   selector: {app: {{ $name }}}
   ports:
     - port: {{ $cfg.port }}
-      targetPort: {{ $cfg.port }}
+      targetPort: {{ default $cfg.port $cfg.containerPort }}
 ---
 {{- end }}

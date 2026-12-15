@@ -7,3 +7,10 @@ RUN npm run build
 FROM nginx:1.27-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
+RUN addgroup -S -g 10001 app \
+    && adduser -S -D -H -u 10001 -G app app \
+    && chown -R 10001:10001 /usr/share/nginx/html /var/cache/nginx
+USER 10001:10001
+EXPOSE 8080
+ENTRYPOINT []
+CMD ["nginx","-g","daemon off; pid /tmp/nginx.pid;"]

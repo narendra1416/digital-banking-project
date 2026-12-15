@@ -72,7 +72,7 @@ services:
   web:
     build: ./services/web
     depends_on: [customer, account, ledger, transfer, history, operations]
-    ports: ["5173:80"]
+    ports: ["5173:8080"]
 
 volumes:
   postgres-data:
