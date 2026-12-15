@@ -10,74 +10,79 @@ permissions:
 
 jobs:
   zap-baseline:
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+    runs-on: self-hosted
+
+    env:
+      NAMESPACE: banking
+      WEB_SERVICE: web
+      LOCAL_PORT: 5173
+      SERVICE_PORT: 80
 
     steps:
+      # 1. Checkout source code
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Start Minikube
-        uses: medyagh/setup-minikube@v0.0.21
-        with:
-          driver: docker
-          cpus: 2
-          memory: 4096
-
-      - name: Set up Helm
-        uses: azure/setup-helm@v4.3.0
-
-      - name: Build and load application images
+      # 2. Verify Minikube and Kubernetes context
+      - name: Verify Minikube Connection
         run: |
-          images=()
-          for service in customer account ledger transfer history notification operations web; do
-            image="banking-${service}:dev"
-            echo "Building ${image}..."
-            docker build \
-              -t "${image}" \
-              -f "services/${service}/Dockerfile" \
-              "services/${service}"
-            images+=("${image}")
-          done
+          echo "Checking Minikube status..."
+          minikube status
 
-          docker pull postgres:16-alpine
-          docker pull rabbitmq:3-management-alpine
-          minikube image load \
-            "${images[@]}" \
-            postgres:16-alpine \
-            rabbitmq:3-management-alpine
+          echo "Checking Kubernetes context..."
+          kubectl config use-context minikube
 
-      - name: Deploy Banking to Minikube
-        run: |
-          helm upgrade --install banking ./helm/banking \
-            --namespace banking \
-            --create-namespace
+          echo "Checking Kubernetes cluster..."
+          kubectl cluster-info
+
           kubectl get nodes
-          kubectl -n banking rollout status deployment/web --timeout=180s
+          kubectl get pods -n $NAMESPACE
+          kubectl get svc -n $NAMESPACE
 
+      # 3. Verify banking application
+      - name: Verify Banking Deployments
+        run: |
+          kubectl wait \
+            --for=condition=available \
+            deployment \
+            --all \
+            -n $NAMESPACE \
+            --timeout=180s
+
+      # 4. Start port forwarding
       - name: Port Forward Web Service
         run: |
+          pkill -f "kubectl port-forward svc/${WEB_SERVICE}" || true
+
           nohup kubectl port-forward \
-            svc/web 5173:80 \
-            -n banking \
+            svc/${WEB_SERVICE} \
+            ${LOCAL_PORT}:${SERVICE_PORT} \
+            -n ${NAMESPACE} \
             > /tmp/banking-port-forward.log 2>&1 &
 
           echo $! > /tmp/banking-port-forward.pid
 
+      # 5. Wait for application
       - name: Wait for Banking Application
         run: |
           for attempt in $(seq 1 60); do
-            if curl -fsS http://127.0.0.1:5173/ \
+            if curl -fsS \
+              http://127.0.0.1:${LOCAL_PORT}/ \
               -o /dev/null; then
-              echo "Application is accessible"
+
+              echo "Banking application is accessible"
               exit 0
             fi
+
             sleep 5
           done
 
+          echo "Application is not accessible"
           cat /tmp/banking-port-forward.log
+          kubectl get pods -n $NAMESPACE
           exit 1
 
+      # 6. Run OWASP ZAP Baseline Scan
       - name: Run OWASP ZAP Baseline Scan
         run: |
           mkdir -p reports
@@ -87,22 +92,27 @@ jobs:
             -v "${PWD}/reports:/zap/wrk/:rw" \
             ghcr.io/zaproxy/zaproxy:stable \
             zap-baseline.py \
-            -t http://127.0.0.1:5173 \
+            -t http://127.0.0.1:${LOCAL_PORT}/ \
             -r zap-report.html \
             -J zap-report.json \
             -I
 
+      # 7. Upload reports
       - name: Upload ZAP Reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: banking-dast-report
           path: reports/
+          if-no-files-found: warn
           retention-days: 30
 
+      # 8. Cleanup
       - name: Cleanup
         if: always()
         run: |
           if [ -f /tmp/banking-port-forward.pid ]; then
             kill "$(cat /tmp/banking-port-forward.pid)" || true
           fi
+
+          echo "DAST workflow cleanup completed"
