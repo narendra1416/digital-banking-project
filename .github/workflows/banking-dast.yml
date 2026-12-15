@@ -1,3 +1,4 @@
+
 name: Digital Banking DAST
 
 on:
@@ -9,26 +10,65 @@ permissions:
 
 jobs:
   zap-baseline:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
+
     steps:
-      - uses: actions/checkout@v4
-      - name: Start the local Compose stack
-        run: docker compose -f docker-compose.yml -p banking-dast up --build -d
-      - name: Wait for the web application
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify Minikube
+        run: |
+          kubectl get nodes
+          kubectl get pods -n banking
+
+      - name: Port Forward Web Service
+        run: |
+          nohup kubectl port-forward \
+            svc/web 5173:80 \
+            -n banking \
+            > /tmp/banking-port-forward.log 2>&1 &
+
+          echo $! > /tmp/banking-port-forward.pid
+
+      - name: Wait for Banking Application
         run: |
           for attempt in $(seq 1 60); do
-            if curl --fail --silent http://127.0.0.1:5173/ > /dev/null; then
+            if curl -fsS http://127.0.0.1:5173/ \
+              -o /dev/null; then
+              echo "Application is accessible"
               exit 0
             fi
             sleep 5
           done
-          docker compose -f docker-compose.yml -p banking-dast logs
+
+          cat /tmp/banking-port-forward.log
           exit 1
-      - name: Run passive baseline scan against this Compose stack
+
+      - name: Run OWASP ZAP Baseline Scan
         run: |
-          docker run --rm --network banking-dast_default \
+          mkdir -p reports
+
+          docker run --rm \
+            --network host \
+            -v "${PWD}/reports:/zap/wrk/:rw" \
             ghcr.io/zaproxy/zaproxy:stable \
-            zap-baseline.py -t http://web:80
-      - name: Stop Compose stack
+            zap-baseline.py \
+            -t http://127.0.0.1:5173 \
+            -r zap-report.html \
+            -J zap-report.json \
+            -I
+
+      - name: Upload ZAP Reports
         if: always()
-        run: docker compose -f docker-compose.yml -p banking-dast down -v
+        uses: actions/upload-artifact@v4
+        with:
+          name: banking-dast-report
+          path: reports/
+          retention-days: 30
+
+      - name: Cleanup
+        if: always()
+        run: |
+          if [ -f /tmp/banking-port-forward.pid ]; then
+            kill "$(cat /tmp/banking-port-forward.pid)" || true
+          fi
