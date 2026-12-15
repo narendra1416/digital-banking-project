@@ -11,15 +11,49 @@ permissions:
 jobs:
   zap-baseline:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Verify Minikube
+      - name: Start Minikube
+        uses: medyagh/setup-minikube@v0.0.21
+        with:
+          driver: docker
+          cpus: 2
+          memory: 4096
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4.3.0
+
+      - name: Build and load application images
         run: |
+          images=()
+          for service in customer account ledger transfer history notification operations web; do
+            image="banking-${service}:dev"
+            echo "Building ${image}..."
+            docker build \
+              -t "${image}" \
+              -f "services/${service}/Dockerfile" \
+              "services/${service}"
+            images+=("${image}")
+          done
+
+          docker pull postgres:16-alpine
+          docker pull rabbitmq:3-management-alpine
+          minikube image load \
+            "${images[@]}" \
+            postgres:16-alpine \
+            rabbitmq:3-management-alpine
+
+      - name: Deploy Banking to Minikube
+        run: |
+          helm upgrade --install banking ./helm/banking \
+            --namespace banking \
+            --create-namespace
           kubectl get nodes
-          kubectl get pods -n banking
+          kubectl -n banking rollout status deployment/web --timeout=180s
 
       - name: Port Forward Web Service
         run: |
