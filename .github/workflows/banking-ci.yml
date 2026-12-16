@@ -32,7 +32,7 @@ jobs:
         run: npm run build
 
   sonar:
-    runs-on: [self-hosted, linux, x64]
+    runs-on: self-hosted
     needs: tests
     env:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
