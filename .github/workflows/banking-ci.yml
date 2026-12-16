@@ -31,26 +31,44 @@ jobs:
       - working-directory: services/web
         run: npm run build
 
+  
   sonar:
     runs-on: self-hosted
     needs: tests
+
     env:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+      JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Verify Java
+        run: |
+          export PATH="$JAVA_HOME/bin:$PATH"
+          java -version
+          javac -version
+          echo "JAVA_HOME=$JAVA_HOME"
+
       - name: Require SonarQube configuration
         run: |
           test -n "$SONAR_TOKEN" || { echo "Configure SONAR_TOKEN."; exit 1; }
           test -n "$SONAR_HOST_URL" || { echo "Configure SONAR_HOST_URL."; exit 1; }
-      - uses: SonarSource/sonarqube-scan-action@v5
+
+      - name: Check SonarQube connectivity
+        run: |
+          curl -fsS "$SONAR_HOST_URL/api/system/status"
+
+      - name: SonarQube Scan
+        uses: SonarSource/sonarqube-scan-action@v5
         with:
           projectBaseDir: .
-          args: -Dsonar.qualitygate.wait=true
+          args: >
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=120
+
 
   sast:
     runs-on: ubuntu-latest
