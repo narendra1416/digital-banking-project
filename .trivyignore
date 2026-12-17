@@ -1,0 +1,7 @@
+# ZAP official image - accepted non-root runtime exception
+DS-0002
+
+# PostgreSQL requires writable storage and its official entrypoint
+# manages user permissions during initialization.
+KSV-0014
+KSV-0118
