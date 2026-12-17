@@ -15,7 +15,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: {{ $name }}
-          image: {{ if $.Values.imageRegistry }}{{ $.Values.imageRegistry }}/{{ trimSuffix ":dev" $cfg.image }}:{{ $.Values.imageTag }}{{ else }}{{ $cfg.image }}{{ end }}
+          image: {{ if $.Values.imageRegistry }}{{ $.Values.imageRegistry }}/{{ trimSuffix ":dev" $cfg.image }}:{{ default $.Values.imageTag $cfg.imageTag }}{{ else }}{{ $cfg.image }}{{ end }}
           imagePullPolicy: {{ $.Values.imagePullPolicy }}
           securityContext:
             allowPrivilegeEscalation: false
