@@ -90,22 +90,24 @@ jobs:
           docker run --rm \
             --network host \
             -v "${PWD}/reports:/zap/wrk/:rw" \
-            ghcr.io/zaproxy/zaproxy:stable \
+            banking-zap:1.0 \
             zap-baseline.py \
             -t http://127.0.0.1:${LOCAL_PORT}/ \
+            -m 2 \
+            -T 3 \
             -r zap-report.html \
             -J zap-report.json \
             -I
 
-      # 7. Upload reports
+
+      # 7. Upload ZAP Reports
       - name: Upload ZAP Reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: banking-dast-report
+          name: zap-security-reports
           path: reports/
           if-no-files-found: warn
-          retention-days: 30
 
       # 8. Cleanup
       - name: Cleanup
