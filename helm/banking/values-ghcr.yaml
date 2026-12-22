@@ -1,6 +1,6 @@
 imagePullPolicy: IfNotPresent
 imageRegistry: ghcr.io/narendra1416/digital-banking-project
-imageTag: 352dda562befd890cae7f2918d69eddb41f63061
+imageTag: bbca70ec8e5f79577f67458767c0daa8ef7cf55d
 services:
   web:
     imageTag: web-pid-fix-20261218
