@@ -1,6 +1,6 @@
 # Digital Banking Platform
 
-A portfolio-grade, synthetic digital banking lab built with microservices, React, PostgreSQL, RabbitMQ, Docker, Kubernetes, Helm, GitHub Actions, and Argo CD
+A portfolio-grade, synthetic digital banking lab built with microservices, React, PostgreSQL, RabbitMQ, Docker, Kubernetes, Helm, GitHub Actions, and Argo CD.
 
 > [!WARNING]
 > This project contains synthetic demo data only. It does not provide customer authentication or production authorization controls. Never use real customer data or expose this application to the public internet.
