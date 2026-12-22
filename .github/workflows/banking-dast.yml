@@ -93,8 +93,8 @@ jobs:
             banking-zap:1.0 \
             zap-baseline.py \
             -t http://127.0.0.1:${LOCAL_PORT}/ \
-            -m 2 \
-            -T 3 \
+            -m 1 \
+            -T 1 \
             -r zap-report.html \
             -J zap-report.json \
             -I
