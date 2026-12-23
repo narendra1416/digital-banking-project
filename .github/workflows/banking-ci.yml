@@ -10,28 +10,44 @@ permissions:
   security-events: write
 
 jobs:
+
+  # -----------------------------------------------
+  # 1. APPLICATION TESTS
+  # -----------------------------------------------
   tests:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
       - working-directory: .
-        run: python -m pip install pytest pytest-cov -r services/transfer/requirements.txt -r services/ledger/requirements.txt
+        run: |
+          python -m pip install pytest pytest-cov \
+            -r services/transfer/requirements.txt \
+            -r services/ledger/requirements.txt
+
       - working-directory: .
         run: python -m pytest --cov=services --cov-report=xml:coverage.xml tests
+
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: npm
           cache-dependency-path: services/web/package-lock.json
+
       - working-directory: services/web
         run: npm ci
+
       - working-directory: services/web
         run: npm run build
 
-  
+
+  # -----------------------------------------------
+  # 2. SONARQUBE QUALITY SCAN
+  # -----------------------------------------------
   sonar:
     runs-on: self-hosted
     needs: tests
@@ -54,12 +70,17 @@ jobs:
 
       - name: Require SonarQube configuration
         run: |
-          test -n "$SONAR_TOKEN" || { echo "Configure SONAR_TOKEN."; exit 1; }
-          test -n "$SONAR_HOST_URL" || { echo "Configure SONAR_HOST_URL."; exit 1; }
+          test -n "$SONAR_TOKEN" || {
+            echo "Configure SONAR_TOKEN."
+            exit 1
+          }
+          test -n "$SONAR_HOST_URL" || {
+            echo "Configure SONAR_HOST_URL."
+            exit 1
+          }
 
       - name: Check SonarQube connectivity
-        run: |
-          curl -fsS "$SONAR_HOST_URL/api/system/status"
+        run: curl -fsS "$SONAR_HOST_URL/api/system/status"
 
       - name: SonarQube Scan
         uses: SonarSource/sonarqube-scan-action@v5
@@ -70,36 +91,55 @@ jobs:
             -Dsonar.qualitygate.timeout=120
 
 
+  # -----------------------------------------------
+  # 3. CODEQL SAST
+  # -----------------------------------------------
   sast:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: github/codeql-action/init@v3
         with:
           languages: python,javascript-typescript
           build-mode: none
+
       - uses: github/codeql-action/analyze@v3
 
+
+  # -----------------------------------------------
+  # 4. DAST
+  # -----------------------------------------------
   dast:
     needs: tests
     permissions:
       contents: read
     uses: ./.github/workflows/banking-dast.yml
 
+
+  # -----------------------------------------------
+  # 5. SECRET SCAN
+  # -----------------------------------------------
   secret-scan:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
       - uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+
+  # -----------------------------------------------
+  # 6. DEPENDENCY AND CONFIGURATION SCAN
+  # -----------------------------------------------
   dependency-and-config-scan:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
       - uses: aquasecurity/trivy-action@v0.36.0
         with:
           scan-type: fs
@@ -110,9 +150,14 @@ jobs:
           ignore-unfixed: true
           severity: CRITICAL,HIGH
 
+
+  # -----------------------------------------------
+  # 7. DOCKER IMAGE SECURITY SCAN
+  # -----------------------------------------------
   image-scan:
     runs-on: ubuntu-latest
     needs: tests
+
     strategy:
       fail-fast: false
       matrix:
@@ -133,15 +178,19 @@ jobs:
             context: services/transfer
           - name: web
             context: services/web
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: docker/setup-buildx-action@v3
+
       - uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
           file: ${{ matrix.context }}/Dockerfile
           load: true
           tags: banking-${{ matrix.name }}:${{ github.sha }}
+
       - uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: banking-${{ matrix.name }}:${{ github.sha }}
@@ -151,48 +200,81 @@ jobs:
           vuln-type: os,library
           severity: CRITICAL,HIGH
 
-  
+
+  # -----------------------------------------------
+  # 8. PUBLISH IMAGES TO DOCKER HUB
+  # -----------------------------------------------
   publish-images:
     runs-on: ubuntu-latest
-    needs: [tests, sonar, sast, dast, secret-scan, dependency-and-config-scan, image-scan]
+
+    needs:
+      - tests
+      - sonar
+      - sast
+      - dast
+      - secret-scan
+      - dependency-and-config-scan
+      - image-scan
 
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
     permissions:
       contents: read
+      id-token: write
 
     strategy:
       fail-fast: false
       matrix:
         include:
-        - name: account
-          context: services/account
-        - name: customer
-          context: services/customer
-        - name: history
-          context: services/history
-        - name: ledger
-          context: services/ledger
-        - name: notification
-          context: services/notification
-        - name: operations
-          context: services/operations
-        - name: transfer
-          context: services/transfer
-        - name: web
-          context: services/web
+          - name: account
+            context: services/account
+          - name: customer
+            context: services/customer
+          - name: history
+            context: services/history
+          - name: ledger
+            context: services/ledger
+          - name: notification
+            context: services/notification
+          - name: operations
+            context: services/operations
+          - name: transfer
+            context: services/transfer
+          - name: web
+            context: services/web
 
     steps:
       - uses: actions/checkout@v4
 
       - uses: docker/setup-buildx-action@v3
 
+      # Validate secrets without exposing credentials
+      - name: Validate Docker Hub secrets
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          if [ -z "$DOCKERHUB_USERNAME" ]; then
+            echo "ERROR: DOCKERHUB_USERNAME is missing or empty."
+            exit 1
+          fi
+
+          if [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo "ERROR: DOCKERHUB_TOKEN is missing or empty."
+            exit 1
+          fi
+
+          echo "SUCCESS: Both Docker Hub secrets are available."
+
+      # Docker Hub authentication
       - name: Login to Docker Hub
         uses: docker/login-action@v3
         with:
+          registry: docker.io
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      # Build and publish images
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
         id: build
@@ -201,35 +283,50 @@ jobs:
           file: ${{ matrix.context }}/Dockerfile
           push: true
           tags: |
-            ${{ secrets.DOCKERHUB_USERNAME }}/banking-${{ matrix.name }}:${{ github.sha }}
-            ${{ secrets.DOCKERHUB_USERNAME }}/banking-${{ matrix.name }}:latest
+            docker.io/${{ secrets.DOCKERHUB_USERNAME }}/banking-${{ matrix.name }}:${{ github.sha }}
+            docker.io/${{ secrets.DOCKERHUB_USERNAME }}/banking-${{ matrix.name }}:latest
           sbom: true
           provenance: true
 
+      # Install Cosign
       - uses: sigstore/cosign-installer@v3
 
+      # Sign immutable image digest
       - name: Sign immutable image digest
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          IMAGE_NAME: banking-${{ matrix.name }}
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           cosign sign --yes \
-            "${{ secrets.DOCKERHUB_USERNAME }}/banking-${{ matrix.name }}@${{ steps.build.outputs.digest }}"
+            "docker.io/${DOCKERHUB_USERNAME}/${IMAGE_NAME}@${IMAGE_DIGEST}"
 
 
+  # -----------------------------------------------
+  # 9. UPDATE GITOPS REPOSITORY
+  # -----------------------------------------------
   update-gitops:
     runs-on: ubuntu-latest
-    needs: [publish-images]
+
+    needs: publish-images
+
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+
     permissions:
       contents: write
+
     steps:
       - uses: actions/checkout@v4
         with:
           ref: main
+
       - name: Update GitOps release tag
         working-directory: .
         env:
           IMAGE_TAG: ${{ github.sha }}
         run: |
           python -m pip install pyyaml
+
           python - <<'PY'
           import os
           from pathlib import Path
@@ -237,17 +334,27 @@ jobs:
 
           path = Path("helm/banking/values-ghcr.yaml")
           values = yaml.safe_load(path.read_text())
+
           values["imageTag"] = os.environ["IMAGE_TAG"]
-          path.write_text(yaml.safe_dump(values, sort_keys=False))
+
+          path.write_text(
+              yaml.safe_dump(values, sort_keys=False)
+          )
           PY
+
       - name: Commit GitOps image update for Argo CD
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
           git add helm/banking/values-ghcr.yaml
+
           if git diff --cached --quiet; then
             echo "GitOps image tag is already current."
             exit 0
           fi
+
           git commit -m "chore(gitops): deploy banking images ${GITHUB_SHA} [skip ci]"
+
           git push origin HEAD:main
+          
