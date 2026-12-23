@@ -1,6 +1,21 @@
-imagePullPolicy: IfNotPresent
-imageRegistry: ghcr.io/narendra1416/digital-banking-project
-imageTag: bbca70ec8e5f79577f67458767c0daa8ef7cf55d
-services:
+
+imageRegistry: docker.io/YOUR_DOCKERHUB_USERNAME
+imageTag: YOUR_COMMIT_SHA
+
+images:
+  account:
+    repository: banking-account
+  customer:
+    repository: banking-customer
+  history:
+    repository: banking-history
+  ledger:
+    repository: banking-ledger
+  notification:
+    repository: banking-notification
+  operations:
+    repository: banking-operations
+  transfer:
+    repository: banking-transfer
   web:
-    imageTag: web-pid-fix-20261218
+    repository: banking-web
