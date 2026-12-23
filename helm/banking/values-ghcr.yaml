@@ -1,7 +1,5 @@
-
 imageRegistry: docker.io/YOUR_DOCKERHUB_USERNAME
-imageTag: YOUR_COMMIT_SHA
-
+imageTag: 069b4431ee8325654a03651f5fa86b93e9b7f879
 images:
   account:
     repository: banking-account
