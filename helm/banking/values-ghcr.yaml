@@ -1,5 +1,5 @@
 imageRegistry: docker.io/narendra1416
-imageTag: YOUR_COMMIT_SHA
+imageTag: 4f70398b8ac62f89bd632f6f7aedffb8fec7dc3f
 images:
   account:
     repository: banking-account
