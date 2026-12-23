@@ -1,5 +1,12 @@
+<<<<<<< HEAD
 imageRegistry: docker.io/YOUR_DOCKERHUB_USERNAME
 imageTag: 069b4431ee8325654a03651f5fa86b93e9b7f879
+=======
+
+imageRegistry: docker.io/narendra1416
+imageTag: YOUR_COMMIT_SHA
+
+>>>>>>> 95e42df (Digital Banking System)
 images:
   account:
     repository: banking-account
