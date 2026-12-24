@@ -71,7 +71,6 @@ metadata:
   name: {{ $name }}
 spec:
   selector:
-    matchLabels:
       app: {{ $name }}
   ports:
     - port: {{ $cfg.port }}
