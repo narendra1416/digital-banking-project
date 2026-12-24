@@ -1,5 +1,5 @@
 imageRegistry: docker.io/narendra1416
-imageTag: c89d985e294e9db0b350d88573fa15eed48cc8eb
+imageTag: 59f441f4b21793725a37086c5a41f6b4ca95446e
 images:
   account:
     repository: banking-account
