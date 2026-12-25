@@ -280,11 +280,15 @@ jobs:
           path: ${{ matrix.service }}-sbom.spdx.json
           retention-days: 90
 
+    
       - name: Install Cosign
         uses: sigstore/cosign-installer@v4.1.4
+        with:
+          cosign-release: 'v3.1.5'
 
       - name: Check Cosign version
         run: |
+          set -euo pipefail
           cosign version
 
       - name: Prepare image reference
@@ -304,9 +308,18 @@ jobs:
           set -euo pipefail
 
           echo "Signing image: ${IMAGE_REF}"
+
           cosign sign --yes "${IMAGE_REF}"
 
           echo "Image signing completed."
+
+      - name: Inspect published image signature
+        run: |
+          set -euo pipefail
+
+          echo "Inspecting signature for: ${IMAGE_REF}"
+
+          cosign tree "${IMAGE_REF}"
 
       - name: Verify image signature
         run: |
@@ -320,6 +333,7 @@ jobs:
             "${IMAGE_REF}"
 
           echo "Image signature successfully verified."
+
 
   # --------------------------------------------------
   # JOB 6: CREATE RELEASE MANIFEST
