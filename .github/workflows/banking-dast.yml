@@ -3,7 +3,32 @@ name: Digital Banking DAST
 
 on:
   workflow_call:
+    inputs:
+      namespace:
+        description: "Kubernetes namespace to scan"
+        required: false
+        type: string
+        default: banking
+      local_port:
+        description: "Local port for port-forward"
+        required: false
+        type: string
+        default: "5173"
+
   workflow_dispatch:
+    inputs:
+      namespace:
+        description: "Kubernetes namespace to scan"
+        required: true
+        type: choice
+        options:
+          - banking
+          - banking-staging
+      local_port:
+        description: "Local port for port-forward"
+        required: false
+        type: string
+        default: "5173"
 
 permissions:
   contents: read
@@ -13,78 +38,67 @@ jobs:
     runs-on: self-hosted
 
     env:
-      NAMESPACE: banking
+      NAMESPACE: ${{ inputs.namespace || 'banking' }}
       WEB_SERVICE: web
-      LOCAL_PORT: 5173
+      LOCAL_PORT: ${{ inputs.local_port || '5173' }}
       SERVICE_PORT: 80
 
     steps:
-      # 1. Checkout source code
       - name: Checkout
         uses: actions/checkout@v4
 
-      # 2. Verify Minikube and Kubernetes context
       - name: Verify Minikube Connection
         run: |
-          echo "Checking Minikube status..."
+          set -euo pipefail
           minikube status
-
-          echo "Checking Kubernetes context..."
           kubectl config use-context minikube
-
-          echo "Checking Kubernetes cluster..."
           kubectl cluster-info
-
           kubectl get nodes
-          kubectl get pods -n $NAMESPACE
-          kubectl get svc -n $NAMESPACE
+          kubectl get pods -n "$NAMESPACE"
+          kubectl get svc -n "$NAMESPACE"
 
-      # 3. Verify banking application
       - name: Verify Banking Deployments
         run: |
+          set -euo pipefail
           kubectl wait \
             --for=condition=available \
             deployment \
             --all \
-            -n $NAMESPACE \
-            --timeout=180s
+            -n "$NAMESPACE" \
+            --timeout=300s
 
-      # 4. Start port forwarding
       - name: Port Forward Web Service
         run: |
-          pkill -f "kubectl port-forward svc/${WEB_SERVICE}" || true
+          set -euo pipefail
 
           nohup kubectl port-forward \
-            svc/${WEB_SERVICE} \
-            ${LOCAL_PORT}:${SERVICE_PORT} \
-            -n ${NAMESPACE} \
-            > /tmp/banking-port-forward.log 2>&1 &
+            "svc/${WEB_SERVICE}" \
+            "${LOCAL_PORT}:${SERVICE_PORT}" \
+            -n "${NAMESPACE}" \
+            > /tmp/banking-dast-port-forward.log 2>&1 < /dev/null &
 
-          echo $! > /tmp/banking-port-forward.pid
+          echo $! > /tmp/banking-dast-port-forward.pid
 
-      # 5. Wait for application
       - name: Wait for Banking Application
         run: |
+          set -euo pipefail
+
           for attempt in $(seq 1 60); do
             if curl -fsS \
-              http://127.0.0.1:${LOCAL_PORT}/ \
+              "http://127.0.0.1:${LOCAL_PORT}/" \
               -o /dev/null; then
-
-              echo "Banking application is accessible"
+              echo "Banking application is accessible."
               exit 0
             fi
-
             sleep 5
           done
 
-          echo "Application is not accessible"
-          cat /tmp/banking-port-forward.log
-          kubectl get pods -n $NAMESPACE
+          cat /tmp/banking-dast-port-forward.log
           exit 1
 
-      # 6. Run OWASP ZAP Baseline Scan
       - name: Run OWASP ZAP Baseline Scan
         run: |
+          set -euo pipefail
           mkdir -p reports
 
           docker run --rm \
@@ -92,29 +106,25 @@ jobs:
             -v "${PWD}/reports:/zap/wrk/:rw" \
             banking-zap:1.0 \
             zap-baseline.py \
-            -t http://127.0.0.1:${LOCAL_PORT}/ \
+            -t "http://127.0.0.1:${LOCAL_PORT}/" \
             -m 1 \
             -T 1 \
             -r zap-report.html \
             -J zap-report.json \
             -I
 
-
-      # 7. Upload ZAP Reports
       - name: Upload ZAP Reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: zap-security-reports
+          name: zap-security-reports-${{ env.NAMESPACE }}
           path: reports/
           if-no-files-found: warn
 
-      # 8. Cleanup
       - name: Cleanup
         if: always()
         run: |
-          if [ -f /tmp/banking-port-forward.pid ]; then
-            kill "$(cat /tmp/banking-port-forward.pid)" || true
+          if [ -f /tmp/banking-dast-port-forward.pid ]; then
+            kill "$(cat /tmp/banking-dast-port-forward.pid)" 2>/dev/null || true
+            rm -f /tmp/banking-dast-port-forward.pid
           fi
-
-          echo "DAST workflow cleanup completed"

@@ -1,0 +1,17 @@
+name: Banking Staging DAST
+
+on:
+  repository_dispatch:
+    types:
+      - staging_deployment_ready
+
+permissions:
+  contents: read
+
+jobs:
+  staging-dast:
+    name: Run OWASP ZAP Against Staging
+    uses: ./.github/workflows/banking-dast.yml
+    with:
+      namespace: banking-staging
+      local_port: "5174"
