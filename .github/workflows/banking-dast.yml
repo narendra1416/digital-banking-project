@@ -1,4 +1,3 @@
-
 name: Digital Banking DAST
 
 on:
@@ -35,7 +34,9 @@ permissions:
 
 jobs:
   zap-baseline:
+    name: OWASP ZAP Security Scan
     runs-on: self-hosted
+    timeout-minutes: 30
 
     env:
       NAMESPACE: ${{ inputs.namespace || 'banking' }}
@@ -47,9 +48,32 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Verify Minikube Connection
+      - name: Verify Required Tools and Namespace
+        shell: bash
         run: |
           set -euo pipefail
+
+          command -v minikube
+          command -v kubectl
+          command -v docker
+          command -v curl
+          command -v jq
+
+          case "$NAMESPACE" in
+            banking|banking-staging)
+              echo "Scanning namespace: $NAMESPACE"
+              ;;
+            *)
+              echo "ERROR: Unsupported namespace: $NAMESPACE"
+              exit 1
+              ;;
+          esac
+
+      - name: Verify Minikube Connection
+        shell: bash
+        run: |
+          set -euo pipefail
+
           minikube status
           kubectl config use-context minikube
           kubectl cluster-info
@@ -58,8 +82,10 @@ jobs:
           kubectl get svc -n "$NAMESPACE"
 
       - name: Verify Banking Deployments
+        shell: bash
         run: |
           set -euo pipefail
+
           kubectl wait \
             --for=condition=available \
             deployment \
@@ -67,7 +93,10 @@ jobs:
             -n "$NAMESPACE" \
             --timeout=300s
 
+          kubectl get deployment -n "$NAMESPACE"
+
       - name: Port Forward Web Service
+        shell: bash
         run: |
           set -euo pipefail
 
@@ -75,11 +104,12 @@ jobs:
             "svc/${WEB_SERVICE}" \
             "${LOCAL_PORT}:${SERVICE_PORT}" \
             -n "${NAMESPACE}" \
-            > /tmp/banking-dast-port-forward.log 2>&1 < /dev/null &
+            > "/tmp/banking-dast-${LOCAL_PORT}.log" 2>&1 < /dev/null &
 
-          echo $! > /tmp/banking-dast-port-forward.pid
+          echo $! > "/tmp/banking-dast-${LOCAL_PORT}.pid"
 
       - name: Wait for Banking Application
+        shell: bash
         run: |
           set -euo pipefail
 
@@ -90,15 +120,19 @@ jobs:
               echo "Banking application is accessible."
               exit 0
             fi
+
             sleep 5
           done
 
-          cat /tmp/banking-dast-port-forward.log
+          cat "/tmp/banking-dast-${LOCAL_PORT}.log"
+          echo "ERROR: Banking application is not reachable."
           exit 1
 
       - name: Run OWASP ZAP Baseline Scan
+        shell: bash
         run: |
           set -euo pipefail
+
           mkdir -p reports
 
           docker run --rm \
@@ -106,12 +140,60 @@ jobs:
             -v "${PWD}/reports:/zap/wrk/:rw" \
             banking-zap:1.0 \
             zap-baseline.py \
-            -t "http://127.0.0.1:${LOCAL_PORT}/" \
-            -m 1 \
-            -T 1 \
-            -r zap-report.html \
-            -J zap-report.json \
-            -I
+              -t "http://127.0.0.1:${LOCAL_PORT}/" \
+              -m 1 \
+              -T 5 \
+              -r zap-report.html \
+              -J zap-report.json \
+              -I
+
+          REPORT="reports/zap-report.json"
+
+          if [[ ! -s "$REPORT" ]]; then
+            echo "ERROR: ZAP JSON report was not generated."
+            exit 1
+          fi
+
+          echo "Analyzing ZAP security findings..."
+
+          HIGH_FINDINGS=$(jq \
+            '[.site[]?.alerts[]? | select((.riskcode | tonumber) == 3)] | length' \
+            "$REPORT")
+
+          MEDIUM_FINDINGS=$(jq \
+            '[.site[]?.alerts[]? | select((.riskcode | tonumber) == 2)] | length' \
+            "$REPORT")
+
+          LOW_FINDINGS=$(jq \
+            '[.site[]?.alerts[]? | select((.riskcode | tonumber) == 1)] | length' \
+            "$REPORT")
+
+          INFO_FINDINGS=$(jq \
+            '[.site[]?.alerts[]? | select((.riskcode | tonumber) == 0)] | length' \
+            "$REPORT")
+
+          echo "-----------------------------------"
+          echo "ZAP SECURITY SCAN SUMMARY"
+          echo "-----------------------------------"
+          echo "High findings:        $HIGH_FINDINGS"
+          echo "Medium findings:      $MEDIUM_FINDINGS"
+          echo "Low findings:         $LOW_FINDINGS"
+          echo "Informational:        $INFO_FINDINGS"
+          echo "-----------------------------------"
+
+          if [[ "$HIGH_FINDINGS" -gt 0 || "$MEDIUM_FINDINGS" -gt 0 ]]; then
+            echo "FAILED: High or Medium vulnerabilities detected."
+
+            jq -r '
+              .site[]?.alerts[]?
+              | select((.riskcode | tonumber) >= 2)
+              | "\(.riskdesc) | \(.name) | \(.alert)"
+            ' "$REPORT"
+
+            exit 1
+          fi
+
+          echo "PASSED: No High or Medium vulnerabilities detected."
 
       - name: Upload ZAP Reports
         if: always()
@@ -120,11 +202,15 @@ jobs:
           name: zap-security-reports-${{ env.NAMESPACE }}
           path: reports/
           if-no-files-found: warn
+          retention-days: 30
 
-      - name: Cleanup
+      - name: Cleanup Port Forward
         if: always()
+        shell: bash
         run: |
-          if [ -f /tmp/banking-dast-port-forward.pid ]; then
-            kill "$(cat /tmp/banking-dast-port-forward.pid)" 2>/dev/null || true
-            rm -f /tmp/banking-dast-port-forward.pid
+          PID_FILE="/tmp/banking-dast-${LOCAL_PORT}.pid"
+
+          if [[ -f "$PID_FILE" ]]; then
+            kill "$(cat "$PID_FILE")" 2>/dev/null || true
+            rm -f "$PID_FILE"
           fi
