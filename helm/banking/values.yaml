@@ -1,3 +1,4 @@
+
 # Container image configuration
 imagePullPolicy: IfNotPresent
 imageRegistry: docker.io/YOUR_DOCKERHUB_USERNAME
@@ -55,3 +56,9 @@ services:
     port: 80
     containerPort: 8080
     image: banking-web
+
+# Ingress configuration
+ingress:
+  enabled: true
+  className: nginx
+  host: banking.local
