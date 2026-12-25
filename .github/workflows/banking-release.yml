@@ -283,16 +283,43 @@ jobs:
       - name: Install Cosign
         uses: sigstore/cosign-installer@v4.1.4
 
+      - name: Check Cosign version
+        run: |
+          cosign version
+
+      - name: Prepare image reference
+        run: |
+          set -euo pipefail
+
+          IMAGE_REF="${IMAGE}@${DIGEST}"
+
+          echo "IMAGE_REF=${IMAGE_REF}" >> "$GITHUB_ENV"
+
+          echo "Image: ${IMAGE}"
+          echo "Digest: ${DIGEST}"
+          echo "Full image reference: ${IMAGE_REF}"
+
       - name: Sign image digest using Cosign
         run: |
-          cosign sign --yes "$IMAGE@$DIGEST"
+          set -euo pipefail
+
+          echo "Signing image: ${IMAGE_REF}"
+          cosign sign --yes "${IMAGE_REF}"
+
+          echo "Image signing completed."
 
       - name: Verify image signature
         run: |
+          set -euo pipefail
+
+          echo "Verifying image: ${IMAGE_REF}"
+
           cosign verify \
-            --certificate-identity-regexp '^https://github.com/narendra1416/digital-banking-project/.github/workflows/banking-release.yml@refs/heads/main$' \
-            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-            "$IMAGE@$DIGEST"
+            --certificate-identity "https://github.com/narendra1416/digital-banking-project/.github/workflows/banking-release.yml@refs/heads/main" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "${IMAGE_REF}"
+
+          echo "Image signature successfully verified."
 
   # --------------------------------------------------
   # JOB 6: CREATE RELEASE MANIFEST
