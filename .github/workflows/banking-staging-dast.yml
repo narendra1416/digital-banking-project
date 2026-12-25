@@ -1,5 +1,7 @@
 name: Banking Staging DAST
 
+run-name: Staging DAST PR #${{ github.event.client_payload.pull_request }} - ${{ github.event.client_payload.merge_sha }}
+
 on:
   repository_dispatch:
     types:
@@ -7,6 +9,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: banking-staging-dast
+  cancel-in-progress: false
 
 jobs:
   staging-dast:
