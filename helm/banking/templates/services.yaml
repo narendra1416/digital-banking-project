@@ -1,4 +1,10 @@
+
+{{- $profileName := .Values.resources.profile | default "small" }}
+{{- $resourceProfile := index .Values.resources.profiles $profileName }}
+
 {{- range $name, $cfg := .Values.services }}
+{{- $resourceType := ternary "web" "application" (eq $name "web") }}
+{{- $containerResources := index $resourceProfile $resourceType }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -28,6 +34,8 @@ spec:
             runAsNonRoot: true
             runAsUser: 10001
             runAsGroup: 10001
+          resources:
+            {{- toYaml $containerResources | nindent 12 }}
           ports:
             - containerPort: {{ default $cfg.port $cfg.containerPort }}
           {{- if or $cfg.database $cfg.rabbitmq $cfg.ledger }}
@@ -71,7 +79,7 @@ metadata:
   name: {{ $name }}
 spec:
   selector:
-      app: {{ $name }}
+    app: {{ $name }}
   ports:
     - port: {{ $cfg.port }}
       targetPort: {{ default $cfg.port $cfg.containerPort }}

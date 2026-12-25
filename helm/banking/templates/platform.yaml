@@ -1,4 +1,7 @@
 
+{{- $profileName := .Values.resources.profile | default "small" }}
+{{- $resourceProfile := index .Values.resources.profiles $profileName }}
+
 apiVersion: v1
 kind: Secret
 metadata:
@@ -30,6 +33,8 @@ spec:
       containers:
         - name: postgres
           image: {{ .Values.database.image }}
+          resources:
+            {{- toYaml $resourceProfile.postgres | nindent 12 }}
           envFrom:
             - secretRef:
                 name: banking-db
@@ -100,6 +105,8 @@ spec:
       containers:
         - name: rabbitmq
           image: {{ .Values.rabbitmq.image }}
+          resources:
+            {{- toYaml $resourceProfile.rabbitmq | nindent 12 }}
           ports:
             - containerPort: 5672
             - containerPort: 15672

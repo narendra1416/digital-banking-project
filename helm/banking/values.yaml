@@ -1,20 +1,28 @@
 
+# --------------------------------------------------
 # Container image configuration
+# --------------------------------------------------
 imagePullPolicy: IfNotPresent
 imageRegistry: docker.io/YOUR_DOCKERHUB_USERNAME
 imageTag: dev
 
+# --------------------------------------------------
 # Database configuration
+# --------------------------------------------------
 database:
   image: postgres:16-alpine
   user: banking
   password: banking
 
+# --------------------------------------------------
 # RabbitMQ configuration
+# --------------------------------------------------
 rabbitmq:
   image: rabbitmq:3-management-alpine
 
+# --------------------------------------------------
 # Microservices configuration
+# --------------------------------------------------
 services:
   customer:
     port: 8000
@@ -57,8 +65,87 @@ services:
     containerPort: 8080
     image: banking-web
 
+# --------------------------------------------------
 # Ingress configuration
+# --------------------------------------------------
 ingress:
   enabled: true
   className: nginx
   host: banking.local
+
+# --------------------------------------------------
+# Kubernetes Container Resource Profiles
+# --------------------------------------------------
+resources:
+  # Default resource profile
+  profile: small
+
+  profiles:
+
+    # Lightweight profile for Minikube
+    small:
+      application:
+        requests:
+          cpu: 10m
+          memory: 48Mi
+        limits:
+          cpu: 250m
+          memory: 192Mi
+
+      web:
+        requests:
+          cpu: 10m
+          memory: 24Mi
+        limits:
+          cpu: 100m
+          memory: 96Mi
+
+      postgres:
+        requests:
+          cpu: 50m
+          memory: 96Mi
+        limits:
+          cpu: 500m
+          memory: 384Mi
+
+      rabbitmq:
+        requests:
+          cpu: 50m
+          memory: 160Mi
+        limits:
+          cpu: 300m
+          memory: 384Mi
+
+    # Higher resource profile
+    standard:
+      application:
+        requests:
+          cpu: 25m
+          memory: 96Mi
+        limits:
+          cpu: 500m
+          memory: 384Mi
+
+      web:
+        requests:
+          cpu: 25m
+          memory: 48Mi
+        limits:
+          cpu: 200m
+          memory: 128Mi
+
+      postgres:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+        limits:
+          cpu: 1000m
+          memory: 768Mi
+
+      rabbitmq:
+        requests:
+          cpu: 100m
+          memory: 256Mi
+        limits:
+          cpu: 500m
+          memory: 512Mi
