@@ -203,7 +203,7 @@ jobs:
       # STEP 5: INSTALL COSIGN
       # --------------------------------------------------
       - name: Install Cosign
-        uses: sigstore/cosign-installer@v3.1.5
+        uses: sigstore/cosign-installer@v4.1.4
 
       # --------------------------------------------------
       # STEP 6: VERIFY ALL IMAGE SIGNATURES
