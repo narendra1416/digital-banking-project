@@ -149,3 +149,12 @@ resources:
         limits:
           cpu: 500m
           memory: 512Mi
+
+canary:
+  enabled: false
+  weight: 10
+
+  web:
+    replicas: 1
+    imageDigest: ""
+    imageTag: ""
