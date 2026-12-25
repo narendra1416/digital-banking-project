@@ -1,0 +1,217 @@
+name: Digital Banking - Pull Request CI.
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+
+concurrency:
+  group: banking-pr-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  # --------------------------------------------------
+  # 1. PYTHON UNIT TESTS
+  # --------------------------------------------------
+  python-tests:
+    name: Python Unit Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pytest pytest-cov
+
+      - name: Install all microservice dependencies
+        run: |
+          set -e
+
+          for file in services/*/requirements.txt; do
+            echo "Installing dependencies from $file"
+            python -m pip install -r "$file"
+          done
+
+      - name: Run unit tests and generate coverage
+        run: |
+          python -m pytest \
+            --cov=services \
+            --cov-report=term-missing \
+            --cov-report=xml:coverage.xml \
+            --junitxml=test-results.xml \
+            tests
+
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-test-reports
+          path: |
+            coverage.xml
+            test-results.xml
+          if-no-files-found: ignore
+          retention-days: 7
+
+
+  # --------------------------------------------------
+  # 2. FRONTEND BUILD VALIDATION
+  # --------------------------------------------------
+  frontend-build:
+    name: Frontend Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    defaults:
+      run:
+        working-directory: services/web
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: services/web/package-lock.json
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Build frontend
+        run: npm run build
+
+
+  # --------------------------------------------------
+  # 3. CODEQL STATIC APPLICATION SECURITY TESTING
+  # --------------------------------------------------
+  codeql:
+    name: CodeQL SAST
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: python,javascript-typescript
+          build-mode: none
+
+      - name: Analyze source code
+        uses: github/codeql-action/analyze@v3
+
+
+  # --------------------------------------------------
+  # 4. GITLEAKS SECRET SCANNING
+  # --------------------------------------------------
+  secret-scan:
+    name: Gitleaks Secret Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan repository for secrets
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+
+  # --------------------------------------------------
+  # 5. TRIVY FILESYSTEM SECURITY SCAN
+  # --------------------------------------------------
+  filesystem-scan:
+    name: Trivy Filesystem Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Scan dependencies, secrets and misconfigurations
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig,secret
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          severity: HIGH,CRITICAL
+
+
+  # --------------------------------------------------
+  # 6. VALIDATE ALL EIGHT DOCKER BUILDS
+  # --------------------------------------------------
+  docker-build-validation:
+    name: Docker Build - ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - service: account
+            context: services/account
+
+          - service: customer
+            context: services/customer
+
+          - service: history
+            context: services/history
+
+          - service: ledger
+            context: services/ledger
+
+          - service: notification
+            context: services/notification
+
+          - service: operations
+            context: services/operations
+
+          - service: transfer
+            context: services/transfer
+
+          - service: web
+            context: services/web
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.context }}/Dockerfile
+          tags: banking-${{ matrix.service }}:pr-validation
+          push: false
