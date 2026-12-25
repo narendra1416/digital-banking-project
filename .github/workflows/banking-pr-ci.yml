@@ -1,4 +1,4 @@
-name: Digital Banking - Pull Request CI
+name: Digital Banking - Pull Request CI.
 
 on:
   pull_request:
