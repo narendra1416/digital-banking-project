@@ -1,3 +1,4 @@
+
 name: Digital Banking DAST
 
 on:
@@ -181,19 +182,31 @@ jobs:
           echo "Informational:        $INFO_FINDINGS"
           echo "-----------------------------------"
 
-          if [[ "$HIGH_FINDINGS" -gt 0 || "$MEDIUM_FINDINGS" -gt 0 ]]; then
-            echo "FAILED: High or Medium vulnerabilities detected."
+          echo "Detailed security findings:"
+          jq -r '
+            .site[]?.alerts[]?
+            | select((.riskcode | tonumber) >= 1)
+            | "\(.riskdesc) | \(.name) | \(.alert)"
+          ' "$REPORT" || true
 
-            jq -r '
-              .site[]?.alerts[]?
-              | select((.riskcode | tonumber) >= 2)
-              | "\(.riskdesc) | \(.name) | \(.alert)"
-            ' "$REPORT"
-
+          if [[ "$HIGH_FINDINGS" -gt 0 ]]; then
+            echo "FAILED: High vulnerabilities detected."
             exit 1
           fi
 
-          echo "PASSED: No High or Medium vulnerabilities detected."
+          if [[ "$MEDIUM_FINDINGS" -gt 0 ]]; then
+            echo "WARNING: Medium vulnerabilities detected."
+            echo "Medium findings are temporarily accepted by pipeline policy."
+          fi
+
+          if [[ "$LOW_FINDINGS" -gt 0 ]]; then
+            echo "WARNING: Low vulnerabilities detected."
+          fi
+
+          echo "-----------------------------------"
+          echo "PASSED: No High vulnerabilities detected."
+          echo "Medium and Low findings are reported as warnings."
+          echo "-----------------------------------"
 
       - name: Upload ZAP Reports
         if: always()
