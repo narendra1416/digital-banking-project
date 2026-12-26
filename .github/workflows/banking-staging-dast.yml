@@ -1,8 +1,30 @@
 name: Banking Staging DAST
 
-run-name: Staging DAST PR #${{ github.event.client_payload.pull_request }} - ${{ github.event.client_payload.merge_sha }}
+run-name: Staging DAST PR #${{ inputs.pull_request || github.event.client_payload.pull_request || 'manual' }} - ${{ inputs.merge_sha || github.event.client_payload.merge_sha || github.sha }}
 
 on:
+  # New trigger: GitHub Actions workflow dispatch API
+  workflow_dispatch:
+    inputs:
+      namespace:
+        description: "Kubernetes namespace"
+        required: true
+        type: choice
+        options:
+          - banking-staging
+        default: banking-staging
+
+      pull_request:
+        description: "Staging promotion PR number"
+        required: true
+        type: string
+
+      merge_sha:
+        description: "Staging promotion merge commit SHA"
+        required: true
+        type: string
+
+  # Existing trigger retained for backward compatibility
   repository_dispatch:
     types:
       - staging_deployment_ready
@@ -19,5 +41,5 @@ jobs:
     name: Run OWASP ZAP Against Staging
     uses: ./.github/workflows/banking-dast.yml
     with:
-      namespace: banking-staging
+      namespace: ${{ inputs.namespace || github.event.client_payload.namespace || 'banking-staging' }}
       local_port: "5174"
