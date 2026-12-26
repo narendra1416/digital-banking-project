@@ -400,3 +400,88 @@ jobs:
           name: banking-release-manifest
           path: release-manifest.json
           retention-days: 90
+
+  
+  # --------------------------------------------------
+  # JOB 7: AUTOMATED DEV GITOPS DEPLOYMENT
+  # --------------------------------------------------
+  update-dev-gitops:
+    name: Update Dev GitOps Image Tag
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    needs:
+      - release-manifest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout GitOps repository
+        uses: actions/checkout@v4
+        with:
+          repository: narendra1416/digital-banking-gitops
+          ref: main
+          token: ${{ secrets.GITOPS_TOKEN }}
+          path: gitops
+
+      - name: Update Dev image tag
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          python - <<'PY'
+          import os
+          import re
+          from pathlib import Path
+
+          image_tag = os.environ["IMAGE_TAG"]
+
+          if not re.fullmatch(r"[0-9a-f]{40}", image_tag):
+              raise SystemExit("Invalid Git commit SHA")
+
+          path = Path("gitops/environments/dev/values.yaml")
+
+          if not path.is_file():
+              raise SystemExit(f"Missing GitOps file: {path}")
+
+          content = path.read_text()
+
+          # Update only the top-level imageTag.
+          pattern = r"(?m)^imageTag:.*$"
+
+          updated, count = re.subn(
+              pattern,
+              f"imageTag: {image_tag}",
+              content
+          )
+
+          if count != 1:
+              raise SystemExit(
+                  f"Expected exactly one top-level imageTag, found {count}"
+              )
+
+          path.write_text(updated)
+
+          print(f"Dev image tag updated to: {image_tag}")
+          PY
+
+      - name: Commit and push Dev GitOps change
+        working-directory: gitops
+        env:
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add environments/dev/values.yaml
+
+          if git diff --cached --quiet; then
+            echo "Dev image tag is already current."
+            exit 0
+          fi
+
+          git commit -m "deploy(dev): update banking images ${IMAGE_TAG}"
+
+          git push origin HEAD:main
