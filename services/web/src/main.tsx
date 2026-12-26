@@ -51,13 +51,13 @@ function App(){
   }catch(e){setError(e instanceof Error?e.message:'Transfer failed')}
  }
  return <FluentProvider theme={webLightTheme}><div className={s.shell}>
-  <header className={s.top}><div className={s.brand}><div className={s.mark}>N</div>Northstar Demo Bank</div><Avatar name="Avery Demo" color="brand" /></header>
+  <header className={s.top}><div className={s.brand}><div className={s.mark}>N</div>Digital Banking System Mouda</div><Avatar name="Banking Demo" color="brand" /></header>
   <div className={s.layout}>
    <aside className={s.side}><nav className={s.nav}>
     <div className={`${s.navItem} ${s.active}`}><Home20Regular/>Overview</div><div className={s.navItem}><ArrowSwap20Regular/>Transfers</div><div className={s.navItem}><History20Regular/>Activity</div><div className={s.navItem}><Person20Regular/>Profile</div><div className={s.navItem}><Shield20Regular/>Operations</div>
    </nav></aside>
    <main className={s.main}>
-    <div className={s.heading}><div><Text size={600} weight="semibold">Good morning, Avery</Text><div className={s.demo}>Synthetic portfolio lab • no real financial data</div></div><Button appearance="primary" icon={<ArrowSwap20Regular/>} onClick={()=>document.getElementById('transfer')?.scrollIntoView()}>Transfer money</Button></div>
+    <div className={s.heading}><div><Text size={600} weight="semibold">Good morning, Mouda</Text><div className={s.demo}>Synthetic portfolio lab • no real financial data</div></div><Button appearance="primary" icon={<ArrowSwap20Regular/>} onClick={()=>document.getElementById('transfer')?.scrollIntoView()}>Transfer money</Button></div>
     {error&&<MessageBar intent="error"><MessageBarBody>{error}</MessageBarBody></MessageBar>}
     {loading?<Spinner label="Loading live data"/>:<><div className={s.grid}>{accounts.map(a=><Card className={s.account} key={a.account_id}><Text weight="semibold">{a.name}</Text><div className={s.balance}>${Number(a.balance).toLocaleString(undefined,{minimumFractionDigits:2})}</div><Text size={200}>{a.account_id} • {a.currency}</Text></Card>)}</div>
     <div className={s.lower}>

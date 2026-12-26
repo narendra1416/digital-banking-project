@@ -1,0 +1,91 @@
+name: Banking Production Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: "Reason for Production rollback"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: banking-production-rollback
+  cancel-in-progress: false
+
+jobs:
+  prepare-rollback:
+    name: Prepare Production rollback PR
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout GitOps repository
+        uses: actions/checkout@v4
+        with:
+          repository: narendra1416/digital-banking-gitops
+          ref: main
+          token: ${{ secrets.GITOPS_TOKEN }}
+          path: gitops
+
+      - name: Validate rollback baseline
+        run: |
+          set -euo pipefail
+
+          BASELINE="gitops/rollback/production/known-good-values.yaml"
+          PRODUCTION="gitops/environments/production/values.yaml"
+
+          test -s "$BASELINE"
+          test -s "$PRODUCTION"
+
+          echo "Production rollback baseline found."
+          echo "Current Production values found."
+
+      - name: Restore known-good Production values
+        run: |
+          set -euo pipefail
+
+          cp \
+            gitops/rollback/production/known-good-values.yaml \
+            gitops/environments/production/values.yaml
+
+          diff -u \
+            gitops/rollback/production/known-good-values.yaml \
+            gitops/environments/production/values.yaml
+
+          echo "Production values restored from known-good baseline."
+
+      - name: Create Production rollback pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITOPS_TOKEN }}
+          path: gitops
+          base: main
+          branch: rollback/production-${{ github.run_id }}
+          delete-branch: true
+          add-paths: |
+            environments/production/values.yaml
+          commit-message: "rollback: restore known-good Production release"
+          title: "Rollback Banking Production to known-good release"
+          body: |
+            ## Production rollback
+
+            Reason:
+            ${{ inputs.reason }}
+
+            - Restores Production values from rollback/production/known-good-values.yaml.
+            - Does not rebuild application images.
+            - Does not modify database credentials or PVC configuration.
+            - Does not automatically sync Argo CD.
+
+            Review and merge this PR, then manually sync
+            banking-production in Argo CD.
+
+      - name: Rollback summary
+        run: |
+          echo "Production rollback PR prepared."
+          echo "Review and merge the GitOps PR."
+          echo "Manually sync banking-production in Argo CD."

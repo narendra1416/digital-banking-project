@@ -1,0 +1,269 @@
+name: Banking Production Promotion
+
+on:
+  workflow_dispatch:
+    inputs:
+      staging_pr_number:
+        description: "Merged Staging promotion PR number"
+        required: true
+        type: string
+      staging_validation_run_id:
+        description: "Successful GitOps Staging validation workflow run ID"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: banking-production-promotion
+  cancel-in-progress: false
+
+jobs:
+  validate-staging:
+    name: Verify successful Staging release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    outputs:
+      staging_pr: ${{ steps.verify.outputs.staging_pr }}
+
+    steps:
+      - name: Verify Staging PR and validation run
+        id: verify
+        uses: actions/github-script@v7
+        with:
+          github-token: ${{ secrets.GITOPS_TOKEN }}
+          script: |
+            const owner = "narendra1416";
+            const repo = "digital-banking-gitops";
+
+            const prNumber = Number("${{ inputs.staging_pr_number }}");
+            const runId = Number("${{ inputs.staging_validation_run_id }}");
+
+            if (
+              !Number.isSafeInteger(prNumber) || prNumber < 1 ||
+              !Number.isSafeInteger(runId) || runId < 1
+            ) {
+              core.setFailed("Invalid PR number or validation run ID");
+              return;
+            }
+
+            const pr = await github.rest.pulls.get({
+              owner,
+              repo,
+              pull_number: prNumber
+            });
+
+            if (
+              !pr.data.merged ||
+              pr.data.base.ref !== "main" ||
+              !pr.data.head.ref.startsWith("promote/staging-")
+            ) {
+              core.setFailed("Staging promotion PR is not valid and merged");
+              return;
+            }
+
+            const response = await github.rest.actions.getWorkflowRun({
+              owner,
+              repo,
+              run_id: runId
+            });
+
+            const run = response.data;
+
+            if (
+              run.path !== ".github/workflows/banking-staging-validation.yml" ||
+              run.status !== "completed" ||
+              run.conclusion !== "success" ||
+              run.event !== "pull_request"
+            ) {
+              core.setFailed("Staging validation workflow did not succeed");
+              return;
+            }
+
+            if (run.head_branch !== pr.data.head.ref) {
+              core.setFailed("Validation run does not match the supplied Staging PR branch");
+              return;
+            }
+
+            if (
+              Array.isArray(run.pull_requests) &&
+              run.pull_requests.length > 0 &&
+              !run.pull_requests.some(p => p.number === prNumber)
+            ) {
+              core.setFailed("Validation run belongs to a different pull request");
+              return;
+            }
+
+            core.setOutput("staging_pr", String(prNumber));
+
+            core.info("Staging promotion PR is merged.");
+            core.info("Staging validation workflow succeeded.");
+            core.info("The validation workflow includes the smoke-test and DAST gates.");
+
+  promote-production:
+    name: Prepare Production GitOps promotion
+    needs: validate-staging
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout GitOps repository
+        uses: actions/checkout@v4
+        with:
+          repository: narendra1416/digital-banking-gitops
+          ref: main
+          token: ${{ secrets.GITOPS_TOKEN }}
+          path: gitops
+
+      - name: Validate Staging image references
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          path = Path("gitops/environments/staging/values.yaml")
+          content = path.read_text()
+
+          services = [
+              "account", "customer", "history", "ledger",
+              "notification", "operations", "transfer", "web"
+          ]
+
+          for service in services:
+              pattern = (
+                  rf"(?ms)^  {service}:\s*\n"
+                  rf".*?(?=^  [A-Za-z0-9_-]+:\s*$|\Z)"
+              )
+
+              matches = list(re.finditer(pattern, content))
+
+              if len(matches) != 1:
+                  raise SystemExit(f"Missing or duplicate service: {service}")
+
+              digests = re.findall(
+                  r"(?m)^    imageDigest:\s*(\S+)\s*$",
+                  matches[0].group()
+              )
+
+              if (
+                  len(digests) != 1 or
+                  not re.fullmatch(r"sha256:[0-9a-f]{64}", digests[0])
+              ):
+                  raise SystemExit(f"Invalid image digest for {service}")
+
+              print(f"Validated {service}: {digests[0]}")
+
+          print("All eight Staging image digests are valid.")
+          PY
+
+      - name: Copy approved Staging image digests to Production
+        run: |
+          set -euo pipefail
+
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          staging = Path("gitops/environments/staging/values.yaml")
+          production = Path("gitops/environments/production/values.yaml")
+
+          src = staging.read_text()
+          dst = production.read_text()
+
+          services = [
+              "account", "customer", "history", "ledger",
+              "notification", "operations", "transfer", "web"
+          ]
+
+          for service in services:
+              pattern = (
+                  rf"(?ms)^  {service}:\s*\n"
+                  rf".*?(?=^  [A-Za-z0-9_-]+:\s*$|\Z)"
+              )
+
+              src_matches = list(re.finditer(pattern, src))
+              dst_matches = list(re.finditer(pattern, dst))
+
+              if len(src_matches) != 1 or len(dst_matches) != 1:
+                  raise SystemExit(f"Missing or duplicate service: {service}")
+
+              source_block = src_matches[0].group()
+              target_block = dst_matches[0].group()
+
+              source_digests = re.findall(
+                  r"(?m)^    imageDigest:\s*(\S+)\s*$",
+                  source_block
+              )
+
+              target_digests = re.findall(
+                  r"(?m)^    imageDigest:\s*\S+\s*$",
+                  target_block
+              )
+
+              if len(source_digests) != 1 or len(target_digests) != 1:
+                  raise SystemExit(f"Invalid digest configuration: {service}")
+
+              digest = source_digests[0]
+
+              if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+                  raise SystemExit(f"Invalid Staging digest: {service}")
+
+              updated_block = re.sub(
+                  r"(?m)(^    imageDigest:\s*)\S+",
+                  lambda match: match.group(1) + digest,
+                  target_block,
+                  count=1
+              )
+
+              dst = (
+                  dst[:dst_matches[0].start()] +
+                  updated_block +
+                  dst[dst_matches[0].end():]
+              )
+
+              print(f"Production {service} updated to {digest}")
+
+          production.write_text(dst)
+
+          print("All eight Production image digests updated.")
+          print("Other Production configuration remains unchanged.")
+          PY
+
+      - name: Create Production GitOps pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITOPS_TOKEN }}
+          path: gitops
+          base: main
+          branch: promote/production-staging-pr-${{ needs.validate-staging.outputs.staging_pr }}
+          delete-branch: true
+          add-paths: |
+            environments/production/values.yaml
+          commit-message: "promote: deploy validated staging digests to production"
+          title: "Promote validated Banking release to Production"
+          body: |
+            ## Production promotion
+
+            Source: successfully validated Staging deployment.
+
+            Staging PR: #${{ needs.validate-staging.outputs.staging_pr }}
+
+            - Reuses the eight Staging image digests.
+            - Does not rebuild images.
+            - Does not modify database credentials.
+            - Does not modify PVC configuration.
+            - Production Argo CD sync remains manual.
+            - Existing Production rollback baseline is preserved.
+
+            Review this pull request before merging.
+
+      - name: Promotion summary
+        run: |
+          echo "Production GitOps promotion PR prepared."
+          echo "Review and merge the GitOps PR."
+          echo "Then manually sync banking-production in Argo CD."
